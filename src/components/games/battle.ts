@@ -206,15 +206,30 @@ function finish(_prev: BattleState, next: BattleState, lines: string[]): BattleS
 
 // ---- ASCII sprites (knight faces right, foes face left) ----
 
+// Knight: ASCII art by b'ger (signature on the original), facing right.
+// String.raw keeps every backslash literal; the last line must not end in one.
 export const KNIGHT = String.raw`
-     _,_
-    [=_=]     /
-   __|_|__   /
-  /| ### |\_/
- ( | ### |
-   |_____|
-   /  |  \
-  /_  |  _\ `;
+ /'
+ ||
+ ||      ** *
+ ||      __X_
+ ||     ( ___\
+ ||     |:  \\
+><><  ___)..:/_#__,
+(X|) (|+(____)+\ _)
+ o|_\/>> + + + << \
+   |:\/|+ + + +| \_\<
+   \./  XXXXXX.  (o_)_
+       /+ + + |   \:|
+      /+ +/+ +|  -/->>>----.
+     /+ +|+ /XX /   _--,  _ \
+    \+ + + /  |X   (,\- \/_ ,
+    /\+ + /\  |X \    /,//_/
+   +_+_+_( )o_)X  \  (( ///
+    (_o(  /__/ X   \  \\//
+     \_|  |_/  X    \ ///
+     \_| >(_/        \,/
+,////__o\ /__////,    V`;
 
 export const SPRITES: Record<EnemyKind, string> = {
   goblin: String.raw`
