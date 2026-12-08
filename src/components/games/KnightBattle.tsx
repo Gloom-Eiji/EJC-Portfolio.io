@@ -4,13 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   act,
+  canBless,
   ENEMIES,
   FIRE,
-  FLASKS,
+  hasRelic,
   KNIGHT,
   newBattle,
   nextRound,
-  PLAYER_MAX,
+  RELICS,
   ROUNDS,
   SPRITES,
   type Action,
@@ -20,13 +21,13 @@ import {
 
 const strip = (s: string) => s.replace(/^\n/, "");
 
-// Sprites differ a lot in height (the imp is 4 rows, the sorcerer 20), so
-// each gets its own size to sit comfortably opposite the knight.
+// Sprites differ a lot in size (the imp is 4 rows, the dragon 76 columns),
+// so each gets its own type size.
 const ENEMY_SIZE: Record<BattleState["enemy"]["kind"], string> = {
   goblin: "text-[0.62rem] leading-[1.15] sm:text-xs",
   imp: "text-xs leading-[1.3] sm:text-base",
   mage: "text-[0.42rem] leading-[1.1] sm:text-[0.58rem]",
-  dragon: "text-[0.5rem] leading-[1.15] sm:text-[0.68rem]",
+  dragon: "text-[0.42rem] leading-[1.12] sm:text-[0.56rem]",
 };
 
 function Bar({ value, max, label }: { value: number; max: number; label: string }) {
@@ -50,7 +51,7 @@ function Bar({ value, max, label }: { value: number; max: number; label: string 
 
 function FloatingFx({ fx, target }: { fx: Fx[]; target: Fx["target"] }) {
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center" aria-hidden>
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center" aria-hidden>
       <AnimatePresence>
         {fx
           .filter((f) => f.target === target)
@@ -78,6 +79,8 @@ function FloatingFx({ fx, target }: { fx: Fx[]; target: Fx["target"] }) {
   );
 }
 
+type Command = { a: Action; label: string; key: string; hint: string; disabled?: boolean; accent?: boolean };
+
 export default function KnightBattle() {
   const [s, setS] = useState<BattleState>(() => newBattle());
   const [shake, setShake] = useState<{ who: "player" | "enemy"; n: number } | null>(null);
@@ -95,6 +98,8 @@ export default function KnightBattle() {
     [s],
   );
 
+  const advance = useCallback(() => setS((cur) => (cur.phase === "round-won" ? nextRound(cur) : newBattle())), []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -103,17 +108,39 @@ export default function KnightBattle() {
         if (k === "1" || k === "a") play("attack");
         else if (k === "2" || k === "d") play("defend");
         else if (k === "3" || k === "h") play("heal");
+        else if (k === "4" || k === "c") play("cloak");
+        else if (k === "5" || k === "b") play("bless");
       } else if (k === "enter" || k === " ") {
         e.preventDefault();
-        setS(s.phase === "round-won" ? nextRound(s) : newBattle());
+        advance();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [s, play]);
+  }, [s, play, advance]);
 
   const def = ENEMIES[s.enemy.kind];
   const isBoss = s.enemy.kind === "dragon";
+  const p = s.player;
+  const fireballNow = isBoss && s.log.slice(-4).some((l) => l.includes("FIREBALL"));
+
+  const commands: Command[] = [
+    p.blessed
+      ? { a: "attack", label: "Smite", key: "1 / A", hint: "Blessed strike ×1.5", accent: true }
+      : { a: "attack", label: "Attack", key: "1 / A", hint: "6–10 dmg, may crit" },
+    { a: "defend", label: "Defend", key: "2 / D", hint: "Block most damage, riposte next" },
+    {
+      a: "heal",
+      label: "Heal",
+      key: "3 / H",
+      hint: `${p.flasks} flask${p.flasks === 1 ? "" : "s"} left${hasRelic(s, "greaterHeal") ? " · greater" : ""}`,
+      disabled: p.flasks === 0,
+    },
+  ];
+  if (hasRelic(s, "cloak")) commands.push({ a: "cloak", label: "Cloak", key: "4 / C", hint: "Pick when fire is coming: no burn" });
+  if (canBless(s)) commands.push({ a: "bless", label: "Bless", key: "5 / B", hint: "Free action: next attack is a Smite", accent: true });
+
+  const reward = s.phase === "round-won" || s.phase === "victory" ? s.reward : null;
 
   return (
     <div>
@@ -138,35 +165,42 @@ export default function KnightBattle() {
 
       {/* Arena */}
       <div className="engraved relative overflow-hidden bg-void px-3 pb-4 pt-10 sm:px-6">
-        <div className="grid grid-cols-2 items-end gap-2">
-          <div className="relative">
+        <div className={`grid items-end gap-2 ${isBoss ? "grid-cols-1 sm:grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-2"}`}>
+          <div className={`relative ${isBoss ? "order-2 sm:order-1" : ""}`}>
             <FloatingFx fx={s.fx} target="player" />
             <motion.pre
               key={shake?.who === "player" ? shake.n : "p"}
               animate={shake?.who === "player" ? { x: [0, -6, 6, -3, 0] } : {}}
               transition={{ duration: 0.35 }}
               className={`font-mono text-[0.42rem] leading-[1.1] sm:text-[0.58rem] ${
-                s.player.guarding ? "text-gilt" : s.phase === "defeat" ? "text-ash-dim" : "text-bone"
+                p.blessed
+                  ? "text-gilt"
+                  : p.guarding
+                    ? "text-gilt"
+                    : s.phase === "defeat"
+                      ? "text-ash-dim"
+                      : "text-bone"
               }`}
               aria-hidden
             >
               {strip(KNIGHT)}
             </motion.pre>
           </div>
-          <div className="relative flex justify-end">
+          <div className={`relative flex justify-end ${isBoss ? "order-1 sm:order-2" : ""}`}>
             <FloatingFx fx={s.fx} target="enemy" />
-            <div className="flex items-end">
-              {isBoss && s.enemy.charging && (
-                <span className="mb-6 mr-1 hidden animate-pulse font-mono text-xs text-[#d08a7a] sm:inline" aria-hidden>
-                  ...
-                </span>
-              )}
+            <div className="flex items-end overflow-hidden">
               <motion.pre
                 key={shake?.who === "enemy" ? shake.n : "e"}
                 animate={shake?.who === "enemy" ? { x: [0, 6, -6, 3, 0] } : {}}
                 transition={{ duration: 0.35 }}
                 className={`whitespace-pre font-mono ${ENEMY_SIZE[s.enemy.kind]} ${
-                  s.enemy.hp <= 0 ? "text-ash-dim opacity-40" : s.enemy.enraged ? "text-[#d08a7a]" : "text-bone"
+                  s.enemy.hp <= 0
+                    ? "text-ash-dim opacity-40"
+                    : s.enemy.charging
+                      ? "animate-pulse text-[#e0a37a]"
+                      : s.enemy.enraged
+                        ? "text-[#d08a7a]"
+                        : "text-bone"
                 }`}
                 aria-hidden
               >
@@ -175,7 +209,7 @@ export default function KnightBattle() {
             </div>
           </div>
         </div>
-        {isBoss && s.log.at(-1)?.includes("FIRE BREATH") && (
+        {fireballNow && (
           <p className="mt-2 text-center font-mono text-xs tracking-[0.3em] text-[#d08a7a]" aria-hidden>
             {FIRE} {FIRE}
           </p>
@@ -183,29 +217,74 @@ export default function KnightBattle() {
 
         <div className="mt-5 grid grid-cols-2 gap-6 border-t border-[var(--rule)] pt-4">
           <div>
-            <Bar value={s.player.hp} max={PLAYER_MAX} label="Knight" />
+            <Bar value={p.hp} max={p.maxHp} label="Knight" />
             <p className="mt-2 font-mono text-[0.65rem] text-ash">
-              Flasks {"♦".repeat(s.player.flasks)}
-              <span className="text-ash-dim">{"◊".repeat(FLASKS - s.player.flasks)}</span>
-              {s.player.guarding && <span className="ml-2 text-gilt">guarding</span>}
-              {s.player.riposte && !s.player.guarding && <span className="ml-2 text-gilt">riposte ready</span>}
-              {s.player.hexed && <span className="ml-2 text-[#b49ad6]">hexed</span>}
-              {s.player.burn > 0 && <span className="ml-2 text-[#d08a7a]">burning ({s.player.burn})</span>}
+              Flasks {"♦".repeat(p.flasks)}
+              {p.guarding && <span className="ml-2 text-gilt">guarding</span>}
+              {p.riposte && !p.guarding && <span className="ml-2 text-gilt">riposte ready</span>}
+              {p.blessed && <span className="ml-2 text-gilt">blessed</span>}
+              {p.hexed && <span className="ml-2 text-[#b49ad6]">hexed</span>}
+              {p.burn > 0 && <span className="ml-2 text-[#d08a7a]">burning {p.burnDmg}×{p.burn}</span>}
             </p>
+            {p.relics.length > 0 && (
+              <p className="mt-1 font-mono text-[0.6rem] uppercase tracking-wider text-gilt/80">
+                {p.relics.map((r) => RELICS[r].name).join(" · ")}
+              </p>
+            )}
           </div>
           <div>
             <Bar value={s.enemy.hp} max={s.enemy.max} label={def.name} />
             <p className="mt-2 font-mono text-[0.65rem] text-ash">
               {def.epithet}
-              {s.enemy.charging && <span className="ml-2 text-[#d08a7a]">drawing breath!</span>}
+              {s.enemy.charging && <span className="ml-2 text-[#e0a37a]">gathering fire!</span>}
               {s.enemy.enraged && <span className="ml-2 text-[#d08a7a]">enraged</span>}
               {s.enemy.shielded && <span className="ml-2 text-gilt">warded</span>}
-              {s.enemy.kind === "mage" && s.enemy.heals > 0 && (
-                <span className="ml-2 text-ash-dim">mended {s.enemy.heals}/2</span>
-              )}
+              {s.enemy.kind === "mage" && s.enemy.heals > 0 && <span className="ml-2 text-ash-dim">mended {s.enemy.heals}/2</span>}
             </p>
           </div>
         </div>
+
+        {/* Relic pop-up */}
+        <AnimatePresence>
+          {reward && (
+            <motion.div
+              key={reward}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-20 flex items-center justify-center bg-void/85 p-4 backdrop-blur-[2px]"
+              role="dialog"
+              aria-label={`Relic acquired: ${RELICS[reward].name}`}
+            >
+              <motion.div
+                initial={{ scale: 0.92, y: 12 }}
+                animate={{ scale: 1, y: 0 }}
+                transition={{ type: "spring", stiffness: 260, damping: 22 }}
+                className="engraved w-full max-w-sm bg-crypt p-5 text-center"
+              >
+                <p className="label text-gilt">✦ Relic acquired ✦</p>
+                <pre className="mx-auto mt-3 inline-block text-left font-mono text-xs leading-[1.15] text-gilt" aria-hidden>
+                  {strip(RELICS[reward].icon)}
+                </pre>
+                <h3 className="mt-3 font-serif text-3xl leading-tight text-parchment">{RELICS[reward].name}</h3>
+                <p className="mt-2 text-base leading-snug text-bone">{RELICS[reward].effect}</p>
+                <p className="mt-1 font-mono text-[0.6rem] uppercase tracking-wider text-ash-dim">
+                  Taken from the {ENEMIES[RELICS[reward].from].name}
+                </p>
+                {s.phase === "round-won" && (
+                  <button
+                    type="button"
+                    data-autofocus
+                    onClick={advance}
+                    className="mt-5 border border-bone bg-bone px-4 py-2.5 font-mono text-xs uppercase tracking-[0.18em] text-void transition-colors hover:bg-transparent hover:text-bone"
+                  >
+                    {s.round + 1 === ROUNDS ? "Face the dragon ↵" : "Onward ↵"}
+                  </button>
+                )}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Log */}
@@ -222,50 +301,46 @@ export default function KnightBattle() {
 
       {/* Commands */}
       {s.phase === "choose" ? (
-        <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Your move">
-          {(
-            [
-              ["attack", "Attack", "1 / A", "5–9 dmg, may crit"],
-              ["defend", "Defend", "2 / D", "Block most damage, riposte next"],
-              ["heal", "Heal", "3 / H", `${s.player.flasks} flask${s.player.flasks === 1 ? "" : "s"} left`],
-            ] as const
-          ).map(([a, label, key, hint], i) => (
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Your move">
+          {commands.map((c, i) => (
             <button
-              key={a}
+              key={c.a}
               type="button"
               data-autofocus={i === 0 ? true : undefined}
-              onClick={() => play(a)}
-              disabled={a === "heal" && s.player.flasks === 0}
-              className="group border border-[var(--rule-strong)] px-2 py-3 text-left transition-colors hover:border-bone hover:bg-bone hover:text-void disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-bone"
+              onClick={() => play(c.a)}
+              disabled={c.disabled}
+              className={`group min-w-[7.5rem] flex-1 border px-2 py-3 text-left transition-colors hover:border-bone hover:bg-bone hover:text-void disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-bone ${
+                c.accent ? "border-gilt/70 text-gilt" : "border-[var(--rule-strong)]"
+              }`}
             >
               <span className="flex items-baseline justify-between">
-                <span className="font-serif text-xl leading-none">{label}</span>
-                <span className="font-mono text-[0.6rem] text-ash group-hover:text-void/60">{key}</span>
+                <span className="font-serif text-xl leading-none">{c.label}</span>
+                <span className="font-mono text-[0.6rem] text-ash group-hover:text-void/60">{c.key}</span>
               </span>
-              <span className="mt-1.5 block font-mono text-[0.6rem] leading-snug text-ash group-hover:text-void/70">{hint}</span>
+              <span className="mt-1.5 block font-mono text-[0.6rem] leading-snug text-ash group-hover:text-void/70">{c.hint}</span>
             </button>
           ))}
         </div>
       ) : (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-[var(--rule-strong)] p-4">
-          <p className="font-serif text-xl text-parchment">
-            {s.phase === "round-won"
-              ? s.round + 1 === ROUNDS
-                ? "The skirmishes are won. Something vast stirs ahead."
-                : "Victory. The road continues."
-              : s.phase === "victory"
-                ? "The wyrm is slain. You have walked the whole Gauntlet."
-                : "Defeat. Rise, knight, and try again."}
-          </p>
-          <button
-            type="button"
-            data-autofocus
-            onClick={() => setS(s.phase === "round-won" ? nextRound(s) : newBattle())}
-            className="border border-bone bg-bone px-4 py-2.5 font-mono text-xs uppercase tracking-[0.18em] text-void transition-colors hover:bg-transparent hover:text-bone"
-          >
-            {s.phase === "round-won" ? (s.round + 1 === ROUNDS ? "Face the boss ↵" : "Next foe ↵") : "Play again ↵"}
-          </button>
-        </div>
+        !(reward && s.phase === "round-won") && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-[var(--rule-strong)] p-4">
+            <p className="font-serif text-xl text-parchment">
+              {s.phase === "round-won"
+                ? "Victory. The road continues."
+                : s.phase === "victory"
+                  ? "The Elder Dragon is slain. You have walked the whole Gauntlet."
+                  : "Defeat. Rise, knight, and try again."}
+            </p>
+            <button
+              type="button"
+              data-autofocus
+              onClick={advance}
+              className="border border-bone bg-bone px-4 py-2.5 font-mono text-xs uppercase tracking-[0.18em] text-void transition-colors hover:bg-transparent hover:text-bone"
+            >
+              {s.phase === "round-won" ? "Next foe ↵" : "Play again ↵"}
+            </button>
+          </div>
+        )
       )}
     </div>
   );

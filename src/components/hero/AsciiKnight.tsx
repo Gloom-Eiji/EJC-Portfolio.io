@@ -338,7 +338,7 @@ export default function AsciiKnight({ className = "" }: { className?: string }) 
           An animated ASCII-art rendering of a knight&apos;s armet helmet in profile, its beaked visor engraved with scrollwork.
         </span>
       </button>
-      <Modal open={dueling} onClose={() => setDueling(false)} title="The Gauntlet" label="Three foes, then the wyrm" wide>
+      <Modal open={dueling} onClose={() => setDueling(false)} title="The Gauntlet" label="Three foes, three relics, then the dragon" wide>
         <KnightBattle />
       </Modal>
     </>
