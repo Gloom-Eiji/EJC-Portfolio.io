@@ -20,6 +20,15 @@ import {
 
 const strip = (s: string) => s.replace(/^\n/, "");
 
+// Sprites differ a lot in height (the imp is 4 rows, the sorcerer 20), so
+// each gets its own size to sit comfortably opposite the knight.
+const ENEMY_SIZE: Record<BattleState["enemy"]["kind"], string> = {
+  goblin: "text-[0.62rem] leading-[1.15] sm:text-xs",
+  imp: "text-xs leading-[1.3] sm:text-base",
+  mage: "text-[0.42rem] leading-[1.1] sm:text-[0.58rem]",
+  dragon: "text-[0.5rem] leading-[1.15] sm:text-[0.68rem]",
+};
+
 function Bar({ value, max, label }: { value: number; max: number; label: string }) {
   const cells = 16;
   const filled = Math.round((value / max) * cells);
@@ -136,7 +145,7 @@ export default function KnightBattle() {
               key={shake?.who === "player" ? shake.n : "p"}
               animate={shake?.who === "player" ? { x: [0, -6, 6, -3, 0] } : {}}
               transition={{ duration: 0.35 }}
-              className={`font-mono text-[0.62rem] leading-[1.15] sm:text-xs ${
+              className={`font-mono text-[0.42rem] leading-[1.1] sm:text-[0.58rem] ${
                 s.player.guarding ? "text-gilt" : s.phase === "defeat" ? "text-ash-dim" : "text-bone"
               }`}
               aria-hidden
@@ -156,7 +165,7 @@ export default function KnightBattle() {
                 key={shake?.who === "enemy" ? shake.n : "e"}
                 animate={shake?.who === "enemy" ? { x: [0, 6, -6, 3, 0] } : {}}
                 transition={{ duration: 0.35 }}
-                className={`font-mono leading-[1.15] ${isBoss ? "text-[0.5rem] sm:text-[0.68rem]" : "text-[0.62rem] sm:text-xs"} ${
+                className={`whitespace-pre font-mono ${ENEMY_SIZE[s.enemy.kind]} ${
                   s.enemy.hp <= 0 ? "text-ash-dim opacity-40" : s.enemy.enraged ? "text-[#d08a7a]" : "text-bone"
                 }`}
                 aria-hidden
@@ -181,6 +190,7 @@ export default function KnightBattle() {
               {s.player.guarding && <span className="ml-2 text-gilt">guarding</span>}
               {s.player.riposte && !s.player.guarding && <span className="ml-2 text-gilt">riposte ready</span>}
               {s.player.hexed && <span className="ml-2 text-[#b49ad6]">hexed</span>}
+              {s.player.burn > 0 && <span className="ml-2 text-[#d08a7a]">burning ({s.player.burn})</span>}
             </p>
           </div>
           <div>
@@ -189,6 +199,10 @@ export default function KnightBattle() {
               {def.epithet}
               {s.enemy.charging && <span className="ml-2 text-[#d08a7a]">drawing breath!</span>}
               {s.enemy.enraged && <span className="ml-2 text-[#d08a7a]">enraged</span>}
+              {s.enemy.shielded && <span className="ml-2 text-gilt">warded</span>}
+              {s.enemy.kind === "mage" && s.enemy.heals > 0 && (
+                <span className="ml-2 text-ash-dim">mended {s.enemy.heals}/2</span>
+              )}
             </p>
           </div>
         </div>
@@ -202,6 +216,9 @@ export default function KnightBattle() {
           </p>
         ))}
       </div>
+      <p className="mt-1.5 text-right font-mono text-[0.6rem] text-ash-dim">
+        Knight art by b&apos;ger{s.enemy.kind === "mage" ? " · Sorcerer art by hjm" : ""}
+      </p>
 
       {/* Commands */}
       {s.phase === "choose" ? (

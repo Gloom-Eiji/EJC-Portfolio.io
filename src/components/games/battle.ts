@@ -2,7 +2,7 @@
 // action, return the next state. Randomness comes from Math.random, called
 // from event handlers (never inside a React updater).
 
-export type EnemyKind = "goblin" | "kobold" | "mage" | "dragon";
+export type EnemyKind = "goblin" | "imp" | "mage" | "dragon";
 export type Action = "attack" | "defend" | "heal";
 export type Phase = "choose" | "round-won" | "victory" | "defeat";
 
@@ -16,8 +16,20 @@ type EnemyDef = {
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   goblin: { name: "Goblin", epithet: "Cutpurse of the Low Roads", hp: 18, dmg: [3, 6], trait: "Frenzied: sometimes strikes twice." },
-  kobold: { name: "Kobold", epithet: "Tunnel Skulker", hp: 20, dmg: [2, 5], trait: "Slippery: may dodge your blade." },
-  mage: { name: "Hedge Mage", epithet: "Keeper of Small Curses", hp: 15, dmg: [4, 7], trait: "Arcane: spells slip past a raised shield, and hexes weaken you." },
+  imp: {
+    name: "Demonic Cat Imp",
+    epithet: "Familiar of the Ninth Circle",
+    hp: 20,
+    dmg: [2, 4],
+    trait: "Hurls fireballs that burn for 2 each turn (a flask douses them) and raises wards that blunt your blade.",
+  },
+  mage: {
+    name: "Evil Sorcerer",
+    epithet: "Weaver of Hexes",
+    hp: 16,
+    dmg: [4, 7],
+    trait: "Spells slip past a raised shield, hexes weaken you, and he can mend his own wounds, but only twice.",
+  },
   dragon: { name: "Ashen Wyrm", epithet: "The Last Gate", hp: 64, dmg: [5, 8], trait: "Draws breath before it burns, so defend when it inhales. Enraged when wounded." },
 };
 
@@ -30,8 +42,17 @@ export type Fx = { id: number; target: "player" | "enemy"; text: string; tone: "
 export type BattleState = {
   round: number;
   phase: Phase;
-  player: { hp: number; flasks: number; guarding: boolean; riposte: boolean; hexed: boolean };
-  enemy: { kind: EnemyKind; hp: number; max: number; charging: boolean; enraged: boolean; turns: number };
+  player: { hp: number; flasks: number; guarding: boolean; riposte: boolean; hexed: boolean; burn: number };
+  enemy: {
+    kind: EnemyKind;
+    hp: number;
+    max: number;
+    charging: boolean;
+    enraged: boolean;
+    turns: number;
+    shielded: boolean; // imp ward: blunts your next attack
+    heals: number; // sorcerer self-heals used (max 2)
+  };
   log: string[];
   fx: Fx[];
   seq: number;
@@ -44,12 +65,12 @@ function spawn(round: number, prev?: EnemyKind): BattleState["enemy"] {
   let kind: EnemyKind;
   if (round >= ROUNDS) kind = "dragon";
   else {
-    const pool: EnemyKind[] = ["goblin", "kobold", "mage"];
+    const pool: EnemyKind[] = ["goblin", "imp", "mage"];
     const options = pool.filter((k) => k !== prev);
     kind = options[rand(0, options.length - 1)];
   }
   const max = ENEMIES[kind].hp;
-  return { kind, hp: max, max, charging: false, enraged: false, turns: 0 };
+  return { kind, hp: max, max, charging: false, enraged: false, turns: 0, shielded: false, heals: 0 };
 }
 
 export function newBattle(): BattleState {
@@ -57,7 +78,7 @@ export function newBattle(): BattleState {
   return {
     round: 1,
     phase: "choose",
-    player: { hp: PLAYER_MAX, flasks: FLASKS, guarding: false, riposte: false, hexed: false },
+    player: { hp: PLAYER_MAX, flasks: FLASKS, guarding: false, riposte: false, hexed: false, burn: 0 },
     enemy,
     log: [`A ${ENEMIES[enemy.kind].name} bars the road. ${ENEMIES[enemy.kind].trait}`],
     fx: [],
@@ -82,16 +103,17 @@ export function act(s: BattleState, action: Action): BattleState {
     const crit = chance(0.15);
     if (crit) dmg *= 2;
     if (p.hexed) dmg = Math.ceil(dmg / 2);
-    if (e.kind === "kobold" && chance(0.3)) {
-      log.push("The kobold scuttles aside. Your blade bites only air.");
-      push({ target: "enemy", text: "miss", tone: "miss" });
-    } else {
-      e.hp = Math.max(0, e.hp - dmg);
-      log.push(
-        `${crit ? "A critical blow! " : ""}${p.riposte ? "Riposte! " : ""}You strike the ${def.name} for ${dmg}.${p.hexed ? " (hexed: halved)" : ""}`,
-      );
-      push({ target: "enemy", text: `-${dmg}`, tone: crit ? "crit" : "hit" });
+    let warded = 0;
+    if (e.shielded) {
+      warded = Math.round(dmg * 0.7);
+      dmg -= warded;
+      e.shielded = false;
     }
+    e.hp = Math.max(0, e.hp - dmg);
+    log.push(
+      `${crit ? "A critical blow! " : ""}${p.riposte ? "Riposte! " : ""}You strike the ${def.name} for ${dmg}.${p.hexed ? " (hexed: halved)" : ""}${warded ? ` Its ward absorbs ${warded} and shatters.` : ""}`,
+    );
+    push({ target: "enemy", text: `-${dmg}`, tone: crit ? "crit" : warded ? "block" : "hit" });
     p.riposte = false;
     p.hexed = false;
   } else if (action === "defend") {
@@ -105,7 +127,9 @@ export function act(s: BattleState, action: Action): BattleState {
       const amt = Math.min(PLAYER_MAX - p.hp, rand(9, 13));
       p.hp += amt;
       p.flasks -= 1;
-      log.push(`You drink a crimson flask: +${amt} HP. (${p.flasks} left)`);
+      const doused = p.burn > 0;
+      p.burn = 0;
+      log.push(`You drink a crimson flask: +${amt} HP.${doused ? " The flames are doused." : ""} (${p.flasks} left)`);
       push({ target: "player", text: `+${amt}`, tone: "heal" });
     }
   }
@@ -139,12 +163,34 @@ export function act(s: BattleState, action: Action): BattleState {
       if (chance(0.25) && p.hp > 0) hit(rand(2, 4), "In a frenzy, it slashes again!");
       break;
     }
-    case "kobold": {
-      hit(rand(...def.dmg), "The kobold jabs with a rusted spear.");
+    case "imp": {
+      if (!e.shielded && chance(0.3)) {
+        e.shielded = true;
+        log.push("The imp hisses and conjures a ward of hellfire. Your next blow will be blunted.");
+      } else if (chance(0.5)) {
+        hit(rand(2, 4), "The imp hurls a fireball!");
+        if (p.hp > 0) {
+          if (p.guarding && chance(0.5)) {
+            log.push("Your shield turns the flames aside before they catch.");
+          } else {
+            p.burn = 3;
+            log.push("You catch fire: 2 damage each turn for 3 turns.");
+          }
+        }
+      } else {
+        hit(rand(...def.dmg), "The imp rakes you with its claws.");
+      }
       break;
     }
     case "mage": {
-      if (chance(0.3)) {
+      // Self-heal: only when badly hurt, at most twice, and never to full.
+      if (e.hp <= e.max * 0.5 && e.heals < 2 && chance(0.4)) {
+        const amt = Math.min(e.max - e.hp, rand(3, 5));
+        e.hp += amt;
+        e.heals += 1;
+        push({ target: "enemy", text: `+${amt}`, tone: "heal" });
+        log.push(`The sorcerer draws on dark arts and mends ${amt} HP.${e.heals === 2 ? " His reserves look spent." : ""}`);
+      } else if (chance(0.3)) {
         p.hexed = true;
         log.push("The mage mutters a hex. Your next strike will be weakened.");
         hit(rand(2, 3), "Sparks sting you.", 0.4);
@@ -174,6 +220,14 @@ export function act(s: BattleState, action: Action): BattleState {
     }
   }
 
+  // ---- Burning (from the imp's fireballs) ticks at the end of the turn ----
+  if (p.burn > 0 && p.hp > 0) {
+    p.hp = Math.max(0, p.hp - 2);
+    p.burn -= 1;
+    push({ target: "player", text: "-2", tone: "hit" });
+    log.push(`Flames sear you: -2.${p.burn > 0 ? ` (${p.burn} more turn${p.burn === 1 ? "" : "s"})` : " The fire dies out."}`);
+  }
+
   if (p.hp <= 0) log.push("You fall. The road claims another knight.");
   return finish(s, { ...s, player: p, enemy: e, phase: p.hp <= 0 ? "defeat" : "choose", fx, seq }, log);
 }
@@ -194,7 +248,7 @@ export function nextRound(s: BattleState): BattleState {
     round,
     phase: "choose",
     enemy,
-    player: { ...s.player, hp: s.player.hp + rest, guarding: false, riposte: false, hexed: false },
+    player: { ...s.player, hp: s.player.hp + rest, guarding: false, riposte: false, hexed: false, burn: 0 },
     log: [...s.log, `You rest and bind your wounds: +${rest} HP.`, intro].slice(-7),
     fx: [],
   };
@@ -239,20 +293,34 @@ export const SPRITES: Record<EnemyKind, string> = {
   |--/|##|\
      /  \
     ^    ^`,
-  kobold: String.raw`
-    /\_/\
-  <( o.o )
-     \^/
- o--/|=|\
-    /   \
-   '     '`,
+  // Demonic cat imp: a classic kaomoji, with its kanji removed.
+  imp: String.raw`
+　/ノ＼ ハ,,ハ Ψ
+／ノ＼( ゜ω゜)｜
+⌒ ⌒ (∪       つ
+　 　←し―Ｊ　｜`,
+  // Evil sorcerer: ASCII art by hjm (signature on the original).
   mage: String.raw`
-       /\
-   *  /  \
-   | /____\
-   | (o.o)
-   +-/|~~|\
-     /____\ `,
+              _,-'|
+           ,-'._  |
+ .||,      |####\ |
+\.${"`"}',/     \####| |
+= ,. =      |###| |
+/ || \    ,-'\#/,'${"`"}.
+  ||     ,'   ${"`"},,. ${"`"}.
+  ,|____,' , ,;' \| |
+ (3|\    _/|/'   _| |
+  ||/,-''  | >-'' _,\\
+  ||'      ==\ ,-'  ,'
+  ||       |  V \ ,|
+  ||       |    |${"`"} |
+  ||       |    |   \
+  ||       |    \    \
+  ||       |     |    \
+  ||       |      \_,-'
+  ||       |___,,--")_\
+  ||         |_|   ccc/
+  ||        ccc/`,
   dragon: String.raw`
        __          /\      /\
    ___/ o\__      /  \____/  \

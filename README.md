@@ -6,7 +6,7 @@ A dark medieval / ASCII-gothic portfolio built with Next.js (App Router), TypeSc
 
 | § | Section | What's interactive |
 |---|---------|--------------------|
-| — | **Hero** | Real-time ASCII rendering of an armet painting (histogram-equalized, local-contrast tone mapping + Sobel-edge glyphs) with a sweeping steel sheen. The cursor acts as a lantern, the knight scans in on load and dissolves on scroll. **Click the knight** for *The Gauntlet*, a turn-based battle (attack / defend / heal vs. goblin, kobold or mage, then the Ashen Wyrm boss). **Click the marching sentry** for *The Ride*, a horseback endless runner. |
+| — | **Hero** | Real-time ASCII rendering of an armet painting (histogram-equalized, local-contrast tone mapping + Sobel-edge glyphs) with a sweeping steel sheen. The cursor acts as a lantern, the knight scans in on load and dissolves on scroll. **Click the knight** for *The Gauntlet*, a turn-based battle (attack / defend / heal vs. goblin, demonic cat imp or evil sorcerer, then the Ashen Wyrm boss). **Click the marching sentry** for *The Ride*, a horseback endless runner. |
 | I | **The Codex** | Bio, life outside code (art, cars, games, training), chronicle, and a *campaign map* of CSUN coursework filterable by "school". |
 | II | **The Armory** | RPG-style skill inventory. Inspect items to see where they were used, or equip a loadout of up to 3 to find the projects that used all of them. |
 | III | **The Archives** | Four featured projects in a scroll-driven horizontal gallery (vertical on mobile / reduced motion) with slide-out dossiers, a ledger of smaller works, and a live GitHub contribution heat map. |
