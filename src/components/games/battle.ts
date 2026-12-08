@@ -23,15 +23,15 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   imp: {
     name: "Demonic Cat Imp",
     epithet: "Familiar of the Ninth Circle",
-    hp: 20,
-    dmg: [2, 4],
-    trait: "Hurls fireballs that burn for 2 each turn (a flask douses them) and raises wards that blunt your blade.",
+    hp: 75,
+    dmg: [1, 3],
+    trait: "Hurls fireballs that burn for 2 each turn, and the burn stacks if you leave it (a flask douses it). Raises wards that blunt your blade.",
   },
   mage: {
     name: "Evil Sorcerer",
     epithet: "Weaver of Hexes",
-    hp: 16,
-    dmg: [4, 7],
+    hp: 100,
+    dmg: [2, 4],
     trait: "Spells slip past a raised shield, hexes weaken you, and he can mend his own wounds, but only twice.",
   },
   dragon: {
@@ -82,7 +82,9 @@ const RELIC_FROM: Partial<Record<EnemyKind, RelicId>> = { goblin: "armor", imp: 
 
 export const PLAYER_BASE_MAX = 34;
 export const FLASKS = 3;
-export const BOSS_FLASKS = 4; // refilled at the camp before the dragon
+export const BOSS_FLASKS = 6; // refilled at the camp before the dragon (health is not)
+export const BURN_STACK_CAP = 8; // imp burn can stack up to 8 damage a turn
+export const MAX_FLASKS = 5; // flasks looted from fallen foes cap here
 export const ROUNDS = 4; // three skirmishes, then the dragon
 
 export type Fx = { id: number; target: "player" | "enemy"; text: string; tone: "hit" | "heal" | "block" | "miss" | "crit" };
@@ -277,14 +279,24 @@ export function act(s: BattleState, action: Action): BattleState {
     }
     p.hp = Math.max(0, p.hp - dmg);
   };
-  /** Fire that keeps burning. The magic cloak, raised this turn, stops it catching. */
-  const ignite = (perTick: number, turns: number) => {
+  /**
+   * Fire that keeps burning. The magic cloak, raised this turn, stops it
+   * catching. With `stacks`, a new fire on an existing burn adds to the tick
+   * instead of replacing it, so an unmanaged burn keeps getting worse.
+   */
+  const ignite = (perTick: number, turns: number, stacks = false) => {
     if (p.hp <= 0) return;
     if (p.cloaked) {
       // Reward the correct read: no burn, and a riposte from the cloak's folds.
       p.riposte = true;
       log.push("The magic cloak smothers the flames. They never catch, and you are poised to strike back.");
       push({ target: "player", text: "cloaked", tone: "block" });
+      return;
+    }
+    if (stacks && p.burn > 0) {
+      p.burnDmg = Math.min(BURN_STACK_CAP, p.burnDmg + perTick);
+      p.burn = turns;
+      log.push(`The flames pile on! Your burn grows to ${p.burnDmg} damage a turn for ${turns} turns. A flask would douse it.`);
       return;
     }
     p.burn = turns;
@@ -303,9 +315,9 @@ export function act(s: BattleState, action: Action): BattleState {
         e.shielded = true;
         log.push("The imp hisses and conjures a ward of hellfire. Your next blow will be blunted.");
       } else if (chance(0.5)) {
-        hit(rand(2, 4), "The imp hurls a fireball!");
+        hit(rand(1, 3), "The imp hurls a fireball!");
         if (p.guarding && !p.cloaked && chance(0.5)) log.push("Your shield turns the flames aside before they catch.");
-        else ignite(2, 3);
+        else ignite(2, 3, true);
       } else {
         hit(rand(...def.dmg), "The imp rakes you with its claws.");
       }
@@ -314,7 +326,7 @@ export function act(s: BattleState, action: Action): BattleState {
     case "mage": {
       // Self-heal: only when badly hurt, at most twice, and never to full.
       if (e.hp <= e.max * 0.5 && e.heals < 2 && chance(0.4)) {
-        const amt = Math.min(e.max - e.hp, rand(3, 5));
+        const amt = Math.min(e.max - e.hp, rand(6, 10));
         e.hp += amt;
         e.heals += 1;
         push({ target: "enemy", text: `+${amt}`, tone: "heal" });
@@ -322,7 +334,7 @@ export function act(s: BattleState, action: Action): BattleState {
       } else if (chance(0.3)) {
         p.hexed = true;
         log.push("The sorcerer mutters a hex. Your next strike will be weakened.");
-        hit(rand(2, 3), "Sparks sting you.", 0.4);
+        hit(rand(1, 2), "Sparks sting you.", 0.4);
       } else {
         hit(rand(...def.dmg), "A bolt of violet fire lances out.", 0.4);
       }
@@ -370,7 +382,10 @@ export function act(s: BattleState, action: Action): BattleState {
   return finish({ ...s, player: p, enemy: e, phase: p.hp <= 0 ? "defeat" : "choose", fx, seq }, log);
 }
 
-/** Advance after a win. A short rest between skirmishes; a full camp before the dragon. */
+/**
+ * Advance after a win. Health carries over between rounds (no rest heal);
+ * only the flasks are refilled at the camp before the dragon.
+ */
 export function nextRound(s: BattleState): BattleState {
   if (s.phase !== "round-won") return s;
   const round = s.round + 1;
@@ -380,13 +395,13 @@ export function nextRound(s: BattleState): BattleState {
   const p = { ...s.player, guarding: false, riposte: false, hexed: false, burn: 0, cloaked: false, blessed: false, blessCd: 0 };
   let restLine: string;
   if (boss) {
-    p.hp = p.maxHp;
     p.flasks = BOSS_FLASKS;
-    restLine = `You make camp before the lair: wounds bound, ${BOSS_FLASKS} flasks filled.`;
+    restLine = `You make camp before the lair and refill your flasks (${BOSS_FLASKS}). Your wounds remain: ${p.hp}/${p.maxHp} HP.`;
   } else {
-    const rest = Math.min(p.maxHp - p.hp, 8);
-    p.hp += rest;
-    restLine = `You rest and bind your wounds: +${rest} HP.`;
+    // No rest heal, but each fallen foe yields a flask from its pack.
+    const looted = p.flasks < MAX_FLASKS ? 1 : 0;
+    p.flasks += looted;
+    restLine = `You press on without rest (${p.hp}/${p.maxHp} HP)${looted ? " and loot a crimson flask from the fallen" : ""}.`;
   }
   const intro = boss
     ? `The ground shakes. The ${def.name}, ${def.epithet}, descends. ${def.trait}`
