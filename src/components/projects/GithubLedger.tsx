@@ -6,11 +6,11 @@ const USER = "Gloom-Eiji";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Level 0–4, from empty stone to bright bone.
 const SHADE = [
-  "bg-[rgba(208,204,196,0.05)]",
-  "bg-[rgba(208,204,196,0.25)]",
-  "bg-[rgba(208,204,196,0.45)]",
-  "bg-[rgba(208,204,196,0.7)]",
-  "bg-parchment",
+  "bg-[rgba(208,204,196,0.08)]",
+  "bg-[rgba(208,204,196,0.42)]",
+  "bg-[rgba(208,204,196,0.64)]",
+  "bg-[rgba(235,230,220,0.86)]",
+  "bg-parchment shadow-[0_0_8px_rgba(235,230,220,0.45)]",
 ];
 
 function toWeeks(days: ContributionDay[]) {

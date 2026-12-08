@@ -3,8 +3,54 @@ import { cacheLife } from "next/cache";
 export type ContributionDay = { date: string; level: number; count: number };
 export type Contributions = { days: ContributionDay[]; total: number };
 
+const LEVELS: Record<string, number> = {
+  NONE: 0,
+  FIRST_QUARTILE: 1,
+  SECOND_QUARTILE: 2,
+  THIRD_QUARTILE: 3,
+  FOURTH_QUARTILE: 4,
+};
+
 /**
- * Reads the public contribution calendar GitHub shows on a profile page.
+ * With GITHUB_TOKEN set (a token from the profile owner's own account), the
+ * GraphQL calendar matches what the owner sees on GitHub, including
+ * private-repo contributions as anonymous counts. Repo names are never
+ * returned.
+ */
+async function fromGraphQL(user: string): Promise<Contributions | null> {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) return null;
+  try {
+    const res = await fetch("https://api.github.com/graphql", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "User-Agent": "portfolio-contribution-calendar" },
+      body: JSON.stringify({
+        query: `query($login: String!) { user(login: $login) { contributionsCollection { contributionCalendar {
+          totalContributions weeks { contributionDays { date contributionCount contributionLevel } } } } } }`,
+        variables: { login: user },
+      }),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      data?: { user?: { contributionsCollection?: { contributionCalendar?: {
+        totalContributions: number;
+        weeks: { contributionDays: { date: string; contributionCount: number; contributionLevel: string }[] }[];
+      } } } };
+    };
+    const cal = json.data?.user?.contributionsCollection?.contributionCalendar;
+    if (!cal) return null;
+    const days = cal.weeks.flatMap((w) =>
+      w.contributionDays.map((d) => ({ date: d.date, count: d.contributionCount, level: LEVELS[d.contributionLevel] ?? 0 })),
+    );
+    return days.length >= 7 ? { days, total: cal.totalContributions } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads the contribution calendar: the GraphQL API when GITHUB_TOKEN is set,
+ * otherwise the public calendar GitHub shows on a profile page.
  * Cached for about an hour, so recent activity shows up quickly without
  * hitting GitHub on every request.
  * Returns null on any failure so the page still renders.
@@ -12,6 +58,9 @@ export type Contributions = { days: ContributionDay[]; total: number };
 export async function getContributions(user: string): Promise<Contributions | null> {
   "use cache";
   cacheLife("hours");
+
+  const viaApi = await fromGraphQL(user);
+  if (viaApi) return viaApi;
 
   try {
     const res = await fetch(`https://github.com/users/${encodeURIComponent(user)}/contributions`, {

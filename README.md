@@ -25,7 +25,7 @@ Screenshots: put files in `public/images/projects/` and list them in a project's
 
 The hero's source art is built from `assets/armet-reference.png` with `node scripts/make-armet.mjs`, which cuts out the background, crops the signature and writes `public/images/armet.png`. Swap in another image and rerun it to change the knight.
 
-The GitHub heat map is read from the public contribution calendar for `Gloom-Eiji` (`src/lib/github.ts`). It refreshes about hourly and lists recent pushes (latest commit per recently pushed public repo). Set an optional `GITHUB_TOKEN` env var on Vercel (a token with no scopes) to avoid GitHub's unauthenticated rate limit. Private-repo activity only appears if "Private contributions" is enabled in your GitHub contribution settings. If GitHub is unreachable, the section falls back to a profile link.
+The GitHub heat map is read from the public contribution calendar for `Gloom-Eiji` (`src/lib/github.ts`). It refreshes about hourly and lists recent pushes (latest commit per recently pushed public repo). Private-repo activity appears in either of two ways: enable "Private contributions" in your GitHub contribution settings, or set a `GITHUB_TOKEN` env var on Vercel created from your own account (a fine-grained token with no repository access is enough). With the token, the calendar is read through GitHub's GraphQL API exactly as you see it (counts only, no repo names), and API rate limits stop being a concern. If GitHub is unreachable, the section falls back to a profile link.
 
 ## Develop
 
